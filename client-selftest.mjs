@@ -54,6 +54,12 @@ const module = loaded.factory((name) => {
 })
 const { apply, inject } = module
 console.log('module id:', loaded.id, '| inject:', inject.join(','))
+// DSH 0.2.2-rc.2 之后 uiSession.sessionStatus 是独立服务。漏了它，真实 DSH 里
+// 读 ctx.uiSession.sessionStatus 会被 Cordis 拒绝，Client 半边整块起不来。
+if (!inject.includes('uiSession.sessionStatus')) {
+  console.error('inject 缺少 uiSession.sessionStatus（见 DSH 的 session-status-package 迁移）')
+  process.exit(1)
+}
 
 function createStore(initial) {
   let value = initial
@@ -192,7 +198,17 @@ const ctx = {
       },
     })
   },
-  uiSession: { sessionStatus, current: currentSession },
+  uiSession: {
+    // 模拟真实 Cordis：没在 inject 里声明 uiSession.sessionStatus 时读它会抛错。
+    get sessionStatus() {
+      if (!inject.includes('uiSession.sessionStatus')) {
+        throw new Error('cannot get property "uiSession.sessionStatus" without inject')
+      }
+      return sessionStatus
+    },
+    // 当前会话走公开的 adapter.current，而不是旧版的私有 current 字段。
+    adapter: { current: currentSession },
+  },
   sessions: { list: sessionList },
   uiWorkspace: {
     openSession(sessionId) {

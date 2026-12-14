@@ -34,7 +34,7 @@ Copy-Item <源码>\skills\dsh-desktop-notify "$env:USERPROFILE\.agents\skills\ds
 ## 它靠什么工作
 
 - **Host 主干**（`lib/index.js`）：注册 `/plugins/dsh-desktop-notify/*` 路由，维护「这一轮回复的预览」、限流、去重与诊断日志。**平台相关的东西一律在 `lib/platform/`**：`windows.js`（WinRT toast + AUMID 核对 + 协议 + 置顶程序）、`delegated.js`（非 Windows，只把正文回给渲染进程）。主干里没有 `process.platform` 判断，排障先看 `/config` 的 `platform` 与 `capabilities`。
-- **浏览器半边**（`lib/client.js`）：判断该不该提醒；Windows 走 Host 弹 toast 并靠协议回传 token，macOS 直接用系统通知 API 弹、点击当场跳会话；两种情况下都会调 `ctx.uiWorkspace.openSession` 切会话。
+- **浏览器半边**（`lib/client.js`）：判断该不该提醒；Windows 走 Host 弹 toast 并靠协议回传 token，macOS 直接用系统通知 API 弹、点击当场跳会话；两种情况下都会调 `ctx.uiWorkspace.openSession` 切会话。它的 `inject` 必须包含 `uiSession.sessionStatus`（DSH 0.2.2-rc.2 之后是独立服务），漏了会只有 `host-ready`、没有 `client-apply`。
 - **原生小工具**（`bin\focus-window.exe`，**仅 Windows**）：点通知时被协议拉起，负责 restore + 置顶。它由 `native\FocusWindow.cs` 编译而来，**不在仓库里**，Windows 装完必须编译一次；macOS 不需要任何原生程序。
 
 ## 安装
@@ -83,15 +83,21 @@ Copy-Item <源码>\skills\dsh-desktop-notify "$env:USERPROFILE\.agents\skills\ds
 - `{"kind":"protocol","platform":"win32","registered":true}` + `{"kind":"host-ready","pid":<DSH 的 pid>,"platform":"win32"}`：Host 半边起来了。
 - macOS 上 `protocol` 那条会是 `registered:false`（本来就不登记协议），属正常；`host-ready` 里 `platform` 应为 `darwin`。
 - `{"kind":"client","event":"client-apply"}`：浏览器半边进图了。
+- 如果只有 `host-ready`、没有 `client-apply`：先核对 Client 插件的 `inject` 是否包含 `uiSession.sessionStatus`（DSH 0.2.2-rc.2 之后必填），再核对 DSH 版本是否满足 `package.json` 的 `engines.dsh`（当前为 `^0.3.0-rc.2`）。
 - `{"kind":"notify-suppressed-by-system","quns":5}`：通知发出去了，但系统正在勿扰/静默时段，只进通知中心不弹横幅。让用户关掉勿扰（`Win+A` → 勿扰），`Win+N` 能看到刚才那条。
 - `{"kind":"aumid-checked","state":"primary"}`：通知署名核对通过；`aumid-unregistered` 说明配置的 AUMID 没登记，已改用备用身份。
 
 > 自检脚本（`selftest.mjs`）也写同一个日志文件，会留下 `registered:false` 的记录。**核对时认最后一条 `host-ready` 的 pid**，别被自检的 `registered:false` 误导。
 
-通道自测（不碰会话）：先取 DSH 的 web 端口（DSH 界面地址里的那个端口，或 host 启动日志里的监听端口），然后：
+通道自测（不碰会话）：DSH 的 Web 路由默认要求认证，直接在终端请求会得到 401。请在 DSH 页面里用同源 fetch：
 
-```powershell
-Invoke-WebRequest -Uri 'http://127.0.0.1:<端口>/plugins/dsh-desktop-notify/notify' -Method POST -ContentType 'application/json' -Body '{"title":"自检","body":"通道测试","key":"probe-1"}' -UseBasicParsing
+```js
+await (await fetch('/plugins/dsh-desktop-notify/notify', {
+  method: 'POST',
+  credentials: 'same-origin',
+  headers: { 'content-type': 'application/json' },
+  body: JSON.stringify({ title: '自检', body: '通道测试', key: 'probe-1' }),
+})).json()
 ```
 
 没弹窗但日志有 `notify`：Windows 上多半是 AUMID 不对，跑 `scripts\read-aumid.ps1` 核对（它只打印一个值，填进 insert 下的 `config.aumid`，别新增顶层条目）。
@@ -111,3 +117,4 @@ macOS 的通道自测略有不同：`/notify` 不会自己弹窗，而是回 `{"
 - 改过 `native\FocusWindow.cs` 要重跑 `npm run build:focus`，否则用的还是旧 exe（仅 Windows 有这一步）。
 - 挪动源码目录后要**同时**重建联接与重跑 `npm run setup`（Windows 注册表里的协议指向绝对路径）。
 - macOS 上 App 退出后点通知回不到会话：渲染进程没了，`notification.onclick` 不会触发，系统只会把 App 重新打开。要补这个缺口得加常驻 helper bundle，见 `docs/macos-adaptation.md`。
+- 当前 `engines.dsh` 是 `^0.3.0-rc.2`；DSH 升到 0.4 之前需要重新适配并更新这个范围。

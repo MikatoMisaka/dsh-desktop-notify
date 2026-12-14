@@ -18,7 +18,9 @@ DeepSeek Harness 桌面端（Windows / macOS）的通知插件。
 
 ## 安装
 
-需要 DSH 桌面端（Windows 10/11 或 macOS）。下文 `<profile>` 指 profile 目录（看 `$env:DSH_HOME` 与 `$env:DSH_PROFILE`，不一定在默认位置），`<包名>` 指实际安装名（npm 上是 `dsh-notify-focus`）。
+需要 DSH 桌面端（Windows 10/11 或 macOS），清单声明 `engines.dsh: "^0.3.0-rc.2"`。下文 `<profile>` 指 profile 目录（看 `$env:DSH_HOME` 与 `$env:DSH_PROFILE`，不一定在默认位置），`<包名>` 指实际安装名（npm 上是 `dsh-notify-focus`）。
+
+> 兼容性要点：Client 半边依赖 DSH 的 `uiSession.sessionStatus` 服务。DSH 0.2.2-rc.2 之后它从 `uiSession` 里拆成了独立服务，必须写进 Client 插件的 `inject`；漏了它，读 `ctx.uiSession.sessionStatus` 会被 Cordis 拒绝，表现是日志里只有 `host-ready`、没有 `client-apply`，通知和设置项都不出现。
 
 两个平台只在「怎么弹通知」上不同：
 
@@ -134,6 +136,16 @@ lib/
 
 想知道「某个平台上做了什么」，只需要看 `lib/platform/` 下对应的那一个文件。详细对照见
 [docs/macos-adaptation.md](./docs/macos-adaptation.md)。
+
+## 测试
+
+```bash
+node client-selftest.mjs   # 浏览器半边：触发判定 / 点击跳转 / 设置行 / inject 回归
+node selftest.mjs          # Windows Host 路径（固定 platform:'win32' 的 dry-run，任何平台都能跑）
+node macos-selftest.mjs    # macOS 委派路径（固定 platform:'darwin'）
+```
+
+`npm test` 会把这三个一起跑。`node selftest.mjs --live` 只在 Windows 上真弹 toast；macOS 的实机验证需要在 DSH 里触发一次真实通知。
 
 ## 配置
 

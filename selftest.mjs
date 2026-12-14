@@ -2,9 +2,14 @@
  * 自检脚本：不启动 DSH，直接把 Host 半边按真实 ctx 形状接起来跑一遍。
  * 覆盖：路由注册、来源校验、Content-Type、限流去重、pending 的 token 语义、通知通道。
  *
+ * 这是 **Windows Host 路径** 的自检：显式传 platform:'win32'，所以无论在
+ * Windows 还是 macOS 上跑，走的都是 WinRT toast / 协议 / click.json 这一套
+ * （dry-run 下不 spawn PowerShell、不写注册表）。macOS 的委派路径见
+ * macos-selftest.mjs。
+ *
  * 用法：
- *   node selftest.mjs          默认 dry-run：走完整流程但不弹窗（自动化/CI 用这个）
- *   node selftest.mjs --live   真的发通知，用来验证通道本身
+ *   node selftest.mjs          默认 dry-run：走完整流程但不弹窗（任何平台都能跑）
+ *   node selftest.mjs --live   仅在 Windows：真的发通知，用来验证通道本身
  */
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -13,6 +18,11 @@ import { apply } from './lib/index.js'
 
 /** 默认不打扰桌面：只有显式 --live（或 DSH_NOTIFY_LIVE=1）才真发。 */
 const live = process.argv.includes('--live') || process.env.DSH_NOTIFY_LIVE === '1'
+
+if (live && process.platform !== 'win32') {
+  console.error('selftest.mjs --live 只能在 Windows 上真发 toast；本机请用 dry-run，或在 DSH 里实测。')
+  process.exit(1)
+}
 
 /** 独立数据目录：不读真实运行态的日志/click.json，也不往里写。 */
 const dataDir = mkdtempSync(join(tmpdir(), 'dsh-notify-selftest-'))
@@ -39,9 +49,10 @@ const ctx = {
   logger: { warn() {}, info() {}, debug() {} },
 }
 
+// platform:'win32' —— 在任何平台上都固定验 Windows 适配器，别让测试跟着宿主机漂移。
 // protocol:false —— 自检不往真实注册表写东西；这也让 /pending 走"退路模式"分支。
 // dryRun 默认开：走完整通知流程但不 spawn PowerShell，不往桌面弹测试通知。
-apply(ctx, { protocol: false, dryRun: !live, dataDir })
+apply(ctx, { platform: 'win32', protocol: false, dryRun: !live, dataDir })
 console.log(live ? '模式：live（会真的弹通知）' : '模式：dry-run（不弹窗；要真发加 --live）')
 
 if (routes.length !== 5) {
@@ -107,6 +118,24 @@ const expect = (condition, message) => {
     console.error('断言失败：', message)
     process.exit(1)
   }
+}
+
+/**
+ * 通知落盘记录：dry-run 记 `notify-dry-run`，真发（--live）记 `notify`。
+ * 后面的断言两种模式共用，不能只认 dry-run 那一种。
+ */
+function readNotifyRecords() {
+  return readFileSync(join(dataDir, 'host.log'), 'utf8')
+    .split('\n')
+    .filter((line) => line.trim() !== '')
+    .map((line) => {
+      try {
+        return JSON.parse(line)
+      } catch {
+        return null
+      }
+    })
+    .filter((entry) => entry !== null && (entry.kind === 'notify-dry-run' || entry.kind === 'notify'))
 }
 
 // ── 来源与 Content-Type ────────────────────────────────────────────────
@@ -178,10 +207,11 @@ const previewNotify = await call(
 console.log('POST 完成通知（带预览）->', previewNotify.status, previewNotify.body)
 expect(previewNotify.status === 200, '完成通知应当 200')
 
-const logText = readFileSync(join(dataDir, 'host.log'), 'utf8')
-const dryLines = logText.split('\n').filter((line) => line.includes('notify-dry-run'))
-expect(dryLines.length >= 1, 'dry-run 应当记下通知内容')
-const lastDry = JSON.parse(dryLines[dryLines.length - 1])
+const previewRecords = readNotifyRecords().filter(
+  (entry) => Array.isArray(entry.lines) && entry.lines[0] === '方案评审'
+)
+expect(previewRecords.length >= 1, '通知应当记下内容（dry-run 与 live 都要有记录）')
+const lastDry = previewRecords[previewRecords.length - 1]
 console.log('预览行 ->', JSON.stringify(lastDry.lines))
 expect(Array.isArray(lastDry.lines) && lastDry.lines.length === 2, '预览应当拆成两行（会话名 / 预览）')
 expect(lastDry.lines[0] === '方案评审', '第一行应当是会话名')
@@ -192,8 +222,11 @@ expect(!/[#*`]/.test(lastDry.lines[1]), '第二行残留了 Markdown 记号：' 
 // 没有预览时退回固定文案
 const fallbackNotify = await call(route, post({ kind: 'complete', label: '另一个会话', preview: true, sessionId: 'session-unknown', key: 'preview-fallback' }))
 expect(fallbackNotify.status === 200, '无预览时也应当发出')
-const dryLines2 = readFileSync(join(dataDir, 'host.log'), 'utf8').split('\n').filter((line) => line.includes('notify-dry-run'))
-const lastDry2 = JSON.parse(dryLines2[dryLines2.length - 1])
+const fallbackRecords = readNotifyRecords().filter(
+  (entry) => Array.isArray(entry.lines) && entry.lines[0] === '另一个会话'
+)
+expect(fallbackRecords.length >= 1, '无预览的通知也应当有记录')
+const lastDry2 = fallbackRecords[fallbackRecords.length - 1]
 console.log('无预览时行 ->', JSON.stringify(lastDry2.lines))
 expect(lastDry2.lines[0] === '另一个会话' && lastDry2.lines[1] === '这一轮已经跑完。', '无预览时应当退回固定文案（仍分两行）')
 
@@ -218,6 +251,9 @@ expect(JSON.parse(afterClear.body).sessionId === null, '清空后不应再返回
 // ── 配置路由 ─────────────────────────────────────────────────────────
 const config = await call(configRoute, makeRequest({ method: 'GET', headers: { host: HOST } }))
 console.log('GET /config ->', config.status, config.body)
+const cfg = JSON.parse(config.body)
+expect(cfg.platform === 'win32', '自检必须固定在 Windows 适配器上')
+expect(cfg.capabilities?.toast === true && cfg.capabilities?.delegate === false, 'Windows 能力声明不对')
 
 // ── pending 通知：会话名与细节也分两行（放最后，避免占用前面用例的限流配额）──
 // 限流是 10 秒 6 条，前面已经用掉几条，先等窗口滑过去。
@@ -227,8 +263,11 @@ const pendingNotify = await call(
   post({ kind: 'pending', label: '整理本周会议纪要', detail: '工具：shell', sessionId: 'session-pending', key: 'pending-lines' })
 )
 expect(pendingNotify.status === 200, 'pending 通知应当 200')
-const dryLines3 = readFileSync(join(dataDir, 'host.log'), 'utf8').split('\n').filter((line) => line.includes('notify-dry-run'))
-const lastDry3 = JSON.parse(dryLines3[dryLines3.length - 1])
+const pendingRecords = readNotifyRecords().filter(
+  (entry) => Array.isArray(entry.lines) && entry.lines[0] === '整理本周会议纪要'
+)
+expect(pendingRecords.length >= 1, 'pending 通知也应当有记录')
+const lastDry3 = pendingRecords[pendingRecords.length - 1]
 console.log('pending 行 ->', JSON.stringify(lastDry3.lines))
 expect(
   lastDry3.lines[0] === '整理本周会议纪要' && lastDry3.lines[1] === '工具：shell',

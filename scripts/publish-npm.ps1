@@ -96,7 +96,10 @@ try {
   $pkg | Add-Member -NotePropertyName repository -NotePropertyValue @{ type = 'git'; url = 'git+https://github.com/MikatoMisaka/dsh-desktop-notify.git' } -Force
   $pkg | Add-Member -NotePropertyName homepage -NotePropertyValue 'https://github.com/MikatoMisaka/dsh-desktop-notify#readme' -Force
   $pkg | Add-Member -NotePropertyName bugs -NotePropertyValue @{ url = 'https://github.com/MikatoMisaka/dsh-desktop-notify/issues' } -Force
-  $pkg | Add-Member -NotePropertyName engines -NotePropertyValue @{ node = '>=18' } -Force
+  $engines = @{ node = '>=18' }
+  if ($sourcePkg.engines -and $sourcePkg.engines.dsh) { $engines.dsh = [string]$sourcePkg.engines.dsh }
+  else { throw '源码 package.json 缺少 engines.dsh：发布前先声明支持的 DSH 版本' }
+  $pkg | Add-Member -NotePropertyName engines -NotePropertyValue $engines -Force
   $pkg | Add-Member -NotePropertyName publishConfig -NotePropertyValue @{ access = 'public' } -Force
   $json = $pkg | ConvertTo-Json -Depth 10
   [System.IO.File]::WriteAllText($pkgPath, $json, (New-Object System.Text.UTF8Encoding($false)))
@@ -119,6 +122,7 @@ try {
   $clientAfter = [System.IO.File]::ReadAllText($clientPath, [System.Text.Encoding]::UTF8)
   $pkgAfter = Get-Content $pkgPath -Raw -Encoding UTF8 | ConvertFrom-Json
   if ($pkgAfter.name -ne $Name) { throw 'package.json 的 name 没改成功' }
+  if (-not $pkgAfter.engines -or $pkgAfter.engines.dsh -ne $sourcePkg.engines.dsh) { throw 'engines.dsh 没保留到发布清单' }
   if (-not $patchAfter.Contains("name: $Name")) { throw "cordis.patch.yml 里没有 name: $Name" }
   if (-not $clientAfter.Contains("id: '$Name'")) { throw "lib/client.js 里没有 id: '$Name'" }
   Write-Output "    ok：package.json / cordis.patch.yml / lib/client.js 都是 $Name"
@@ -129,6 +133,8 @@ try {
   try {
     & node 'client-selftest.mjs' | Select-Object -Last 1
     if ($LASTEXITCODE -ne 0) { throw 'client-selftest 失败' }
+    & node 'macos-selftest.mjs' | Select-Object -Last 1
+    if ($LASTEXITCODE -ne 0) { throw 'macos-selftest 失败' }
     if (-not $SkipLive) {
       & node 'selftest.mjs' '--live' | Select-Object -Last 3
       if ($LASTEXITCODE -ne 0) { throw 'selftest 失败' }

@@ -92,11 +92,24 @@ lib/
 
 ### 测试
 
-- `node selftest.mjs`：Windows 路径不变（`toast:true, delegate:false, protocol:true`）。
+- `node selftest.mjs`：Windows 路径（`toast:true, delegate:false, protocol:true`）。显式传
+  `platform:'win32'`，所以现在**在任何平台上都能跑**；dry-run 下不 spawn PowerShell、不写注册表。
 - `node macos-selftest.mjs`（新增）：**在 Windows 上就能跑**，用 `platform:'darwin'` 走 mac 分支，
   验证委派正文带预览、会话名、sessionId，去重仍然生效、`/focus` 回委派、日志里走
   `notify-delegated` 而不是 `notify-dry-run`、且全程没有 spawn 过 PowerShell。
-- `node client-selftest.mjs`：不变（渲染进程判定逻辑与平台无关）。
+- `node client-selftest.mjs`：渲染进程判定逻辑与平台无关；会断言 `inject` 里包含
+  `uiSession.sessionStatus`，并用会抛错的 getter 模拟缺少服务注入的 Cordis。
+
+### DSH 0.3.0-rc.2 适配记录
+
+- `uiSession.sessionStatus` 在 DSH 0.2.2-rc.2 之后成为独立服务，Client 插件的 `inject`
+  已补上它；这是 Client 半边能重新装载的关键。
+- 当前会话从 `ctx.uiSession.current`（新版本里已是类内私有成员）改为优先读公开的
+  `ctx.uiSession.adapter.current`，保留旧字段作兜底。
+- Host 的 5 条 `/plugins/dsh-desktop-notify/*` 路由依赖 DSH Web 路由的默认认证；页面的
+  同源 fetch 自带凭据，不受影响。直接 `curl` 会得到 401，这是预期行为。
+- 自检补上跨平台一致性：同一段带 Markdown 的回复在 Windows toast 与 macOS 委派两条路径上
+  都会清掉记号并拆成「会话名 / 预览」两行；`npm test` 同时跑三条自检。
 
 ## 在 mac 上怎么装
 
@@ -134,17 +147,19 @@ ln -s ~/Projects/dsh-notify ~/.dsh/profiles/desktop/node_modules/dsh-desktop-not
 3. **`sound` 配置项在 mac 上无效。** Windows 的 toast XML 里能选提示音；渲染进程的
    `Notification` 目前不带声音参数。要声音得走 native helper 或用 `osascript` 旁路
    （`display notification ... sound name "default"`，但那样署名会变成 Script Editor，不建议）。
-4. **未在真机验证。** 本轮改动是在 Windows 上完成的，mac 分支靠 `macos-selftest.mjs` 的
-   模拟覆盖到 Host 侧协议层面；`new Notification()` 的真实外观 / 点击行为需要在 Mac 上过一遍。
-   上机后请按下面的清单核对。
+4. **真机验证范围。** mac 分支曾在这台 Mac 上实际使用过（`host.log` 里有
+   `notify-delegated` / `navigate` 记录）；适配 DSH 0.3.0-rc.2 的 `inject` 修复后，
+   仍需按下面的清单再核对一次 `new Notification()` 的真实外观与点击行为。
 
 ## 上机核对清单（macOS）
 
 1. `node macos-selftest.mjs` 通过；
 2. 重启 DSH 后 `host.log`（`~/Library/Logs/dsh-desktop-notify/host.log`）里出现
    `{"kind":"host-ready","platform":"darwin"}`、`{"kind":"protocol","platform":"darwin","registered":false}`；
-3. `curl -s localhost:<端口>/plugins/dsh-desktop-notify/config` → `"platform":"darwin"`、
-   `"capabilities":{"toast":false,"delegate":true,"protocol":false}`；
+3. 在 DSH 页面的开发者工具控制台里执行
+   `await (await fetch('/plugins/dsh-desktop-notify/config')).json()`，应得到
+   `"platform":"darwin"`、`"capabilities":{"toast":false,"delegate":true,"protocol":false}`。
+   DSH 的 Web 路由默认要求认证，所以直接在终端 `curl` 会得到 401，属正常；
 4. 跑完一轮任务 → 弹出通知，**正文是这轮回复的最后一段**（说明预览链路通了）；
 5. 点通知 → App 到前台并跳到那条会话；`host.log` 里应有 `{"kind":"client","event":"navigate","via":"notification-click"}`；
 6. 「设置 → 通用 → 任务完成提醒」三档都在，切换后行为随之变化；
