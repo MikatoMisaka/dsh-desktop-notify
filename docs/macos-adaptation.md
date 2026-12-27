@@ -98,12 +98,25 @@ lib/
   验证委派正文带预览、会话名、sessionId，去重仍然生效、`/focus` 回委派、日志里走
   `notify-delegated` 而不是 `notify-dry-run`、且全程没有 spawn 过 PowerShell。
 - `node client-selftest.mjs`：渲染进程判定逻辑与平台无关；会断言 `inject` 里包含
-  `uiSession.sessionStatus`，并用会抛错的 getter 模拟缺少服务注入的 Cordis。
+  `uiSession:sessionStatus`（DSH 0.4 的关联服务键名），并用会抛错的 getter 模拟缺少
+  服务注入的 Cordis。
+
+### DSH 0.4.0-rc.1 适配记录
+
+- `engines.dsh` 提升到 `^0.4.0-rc.1`，版本升到 0.7.5；此前 0.7.4 的
+  `^0.3.0-rc.2` 会被 0.4 的兼容性检查直接拒绝。
+- Cordis 关联服务键名从 `uiSession.sessionStatus` 迁到 `uiSession:sessionStatus`
+  （Client `inject` 与自检同步修改）；业务代码里的属性访问仍是
+  `ctx.uiSession.sessionStatus`。0.4 仍静默兼容旧点号，但后续会移除。
+- 复查了 `settings.general.item`、`uiWorkspace.openSession`、`uiSession.adapter.current`、
+  `sessionStatus` 快照字段、`agent/status`、`deriveMessages()` 和 `webServer.register`，
+  这些接口在 0.4.0-rc.1 仍在；0.4 的 `agent/request-finish`、`std:timer` 等改动不涉及本插件。
 
 ### DSH 0.3.0-rc.2 适配记录
 
 - `uiSession.sessionStatus` 在 DSH 0.2.2-rc.2 之后成为独立服务，Client 插件的 `inject`
-  已补上它；这是 Client 半边能重新装载的关键。
+  已补上它；这是 Client 半边能重新装载的关键（0.4 起键名改为 `uiSession:sessionStatus`，
+  见上一节）。
 - 当前会话从 `ctx.uiSession.current`（新版本里已是类内私有成员）改为优先读公开的
   `ctx.uiSession.adapter.current`，保留旧字段作兜底。
 - Host 的 5 条 `/plugins/dsh-desktop-notify/*` 路由依赖 DSH Web 路由的默认认证；页面的
@@ -148,7 +161,7 @@ ln -s ~/Projects/dsh-notify ~/.dsh/profiles/desktop/node_modules/dsh-desktop-not
    `Notification` 目前不带声音参数。要声音得走 native helper 或用 `osascript` 旁路
    （`display notification ... sound name "default"`，但那样署名会变成 Script Editor，不建议）。
 4. **真机验证范围。** mac 分支曾在这台 Mac 上实际使用过（`host.log` 里有
-   `notify-delegated` / `navigate` 记录）；适配 DSH 0.3.0-rc.2 的 `inject` 修复后，
+   `notify-delegated` / `navigate` 记录）；适配 DSH 0.4.0-rc.1 后，
    仍需按下面的清单再核对一次 `new Notification()` 的真实外观与点击行为。
 
 ## 上机核对清单（macOS）

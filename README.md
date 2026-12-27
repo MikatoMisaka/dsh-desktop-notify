@@ -18,9 +18,9 @@ DeepSeek Harness 桌面端（Windows / macOS）的通知插件。
 
 ## 安装
 
-需要 DSH 桌面端（Windows 10/11 或 macOS），清单声明 `engines.dsh: "^0.3.0-rc.2"`。下文 `<profile>` 指 profile 目录（看 `$env:DSH_HOME` 与 `$env:DSH_PROFILE`，不一定在默认位置），`<包名>` 指实际安装名（npm 上是 `dsh-notify-focus`）。
+需要 DSH 桌面端（Windows 10/11 或 macOS），清单声明 `engines.dsh: "^0.4.0-rc.1"`。下文 `<profile>` 指 profile 目录（看 `$env:DSH_HOME` 与 `$env:DSH_PROFILE`，不一定在默认位置），`<包名>` 指实际安装名（npm 上是 `dsh-notify-focus`）。
 
-> 兼容性要点：Client 半边依赖 DSH 的 `uiSession.sessionStatus` 服务。DSH 0.2.2-rc.2 之后它从 `uiSession` 里拆成了独立服务，必须写进 Client 插件的 `inject`；漏了它，读 `ctx.uiSession.sessionStatus` 会被 Cordis 拒绝，表现是日志里只有 `host-ready`、没有 `client-apply`，通知和设置项都不出现。
+> 兼容性要点：当前适配 DSH 0.4.0-rc.1。Client 半边依赖 `uiSession:sessionStatus` 服务（属性访问不变，仍是 `ctx.uiSession.sessionStatus`）。它自 DSH 0.2.2-rc.2 之后是独立服务，DSH 0.4.0-alpha.1 起关联服务键名改用冒号，必须按新键名写进 Client 插件的 `inject`；漏了或写错，Cordis 会拒绝读取，表现是日志里只有 `host-ready`、没有 `client-apply`，通知和设置项都不出现。
 
 两个平台只在「怎么弹通知」上不同：
 

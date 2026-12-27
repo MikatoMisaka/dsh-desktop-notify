@@ -54,10 +54,11 @@ const module = loaded.factory((name) => {
 })
 const { apply, inject } = module
 console.log('module id:', loaded.id, '| inject:', inject.join(','))
-// DSH 0.2.2-rc.2 之后 uiSession.sessionStatus 是独立服务。漏了它，真实 DSH 里
-// 读 ctx.uiSession.sessionStatus 会被 Cordis 拒绝，Client 半边整块起不来。
-if (!inject.includes('uiSession.sessionStatus')) {
-  console.error('inject 缺少 uiSession.sessionStatus（见 DSH 的 session-status-package 迁移）')
+// DSH 0.4.0-alpha.1 起关联服务键名用冒号（uiSession:sessionStatus）；属性访问仍是
+// ctx.uiSession.sessionStatus。漏了它，真实 DSH 里会被 Cordis 拒绝，Client 半边起不来。
+const SESSION_STATUS_INJECT = 'uiSession:sessionStatus'
+if (!inject.includes(SESSION_STATUS_INJECT)) {
+  console.error('inject 缺少 uiSession:sessionStatus（见 DSH 的 cordis-associate-colon 迁移）')
   process.exit(1)
 }
 
@@ -199,9 +200,9 @@ const ctx = {
     })
   },
   uiSession: {
-    // 模拟真实 Cordis：没在 inject 里声明 uiSession.sessionStatus 时读它会抛错。
+    // 模拟真实 Cordis：没在 inject 里声明 uiSession:sessionStatus 时读属性会抛错。
     get sessionStatus() {
-      if (!inject.includes('uiSession.sessionStatus')) {
+      if (!inject.includes(SESSION_STATUS_INJECT)) {
         throw new Error('cannot get property "uiSession.sessionStatus" without inject')
       }
       return sessionStatus
